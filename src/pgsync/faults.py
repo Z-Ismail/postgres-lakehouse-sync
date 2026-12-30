@@ -259,6 +259,8 @@ def type_changed(b: Bench) -> dict:
         out["note"] = "Stopped one table, then carried on once the new type was agreed"
         return out
     finally:
+        b.source.execute("UPDATE products SET price = round(price, 2) WHERE id = 1")
+        b.settle()
         b.source.execute("ALTER TABLE products ALTER COLUMN price TYPE numeric(12,2)")
         with open(config.CONTRACT, "w") as f:
             f.write(old)
@@ -276,9 +278,32 @@ def emptied(b: Bench) -> dict:
     return out
 
 
+def nothing_wrong(b: Bench, minutes: float = 20) -> dict:
+    """No fault at all. Any 'wrong' here would be a false alarm."""
+    until, verdicts, compared, waiting = time.time() + minutes * 60, [], 0, 0
+    tables = list(contract.load(config.CONTRACT))
+    before = b.queue_end()
+    while time.time() < until:
+        r = b.checker.check(tables[len(verdicts) % len(tables)])
+        verdicts.append(r.verdict)
+        compared += r.source_rows or 0
+        waiting += r.in_flight
+    return {
+        "fault": "Nothing goes wrong",
+        "minutes": minutes,
+        "changes_during_run": b.queue_end() - before,
+        "checks": len(verdicts),
+        "false_alarms": verdicts.count("wrong"),
+        "could_not_check": verdicts.count("unknown"),
+        "rows_compared": compared,
+        "rows_left_for_next_check": waiting,
+        "pass": set(verdicts) == {"matches"},
+    }
+
+
 FAULTS = {
     f.__name__: f
-    for f in (lost_place, deleted_by_hand, price_changed, swapped, repeated, killed,
+    for f in (nothing_wrong, lost_place, deleted_by_hand, price_changed, swapped, repeated, killed,
               discarded, type_changed, emptied)
 }
 

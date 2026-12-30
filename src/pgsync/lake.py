@@ -3,6 +3,7 @@
 import glob
 import json
 import logging
+from datetime import datetime, timedelta, timezone
 
 import boto3
 import psycopg
@@ -130,6 +131,7 @@ def dumps(value) -> str:
 
 def tidy(s: SparkSession, tables) -> None:
     """Merge the many small files that frequent saves leave, and drop old snapshots."""
+    yesterday = datetime.now(timezone.utc) - timedelta(days=1)
     for name in [LOG, *(f"lake.shop.{t}" for t in tables)]:
         # Carry the position forward, so expiring old commits can't lose the table's place.
         set_progress(s, progress(s, name))
@@ -140,6 +142,6 @@ def tidy(s: SparkSession, tables) -> None:
         )
         s.sql(
             f"CALL lake.system.expire_snapshots(table => '{name}',"
-            " older_than => current_timestamp() - INTERVAL 1 DAY, retain_last => 50)"
+            f" older_than => TIMESTAMP '{yesterday:%Y-%m-%d %H:%M:%S}', retain_last => 50)"
         )
     set_progress(s, None)
