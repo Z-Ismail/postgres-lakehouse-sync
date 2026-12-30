@@ -20,7 +20,7 @@ import psycopg
 from confluent_kafka import Consumer, Producer, TopicPartition
 
 from . import capture, config, contract, lake
-from .checker import Checker
+from .checker import KINDS, Checker
 from .shop import Shop
 
 QUIET = 1000
@@ -72,13 +72,19 @@ class Bench:
             time.sleep(0.5)
 
     def settle(self) -> None:
-        """Wait until everything sent so far has reached every table."""
-        time.sleep(3)
-        end = self.queue_end() - 1
-        while self.control.execute(
-            "SELECT min(applied_pos) FROM table_state WHERE state = 'running'"
-        ).fetchone()[0] < end:
-            time.sleep(0.5)
+        """Wait until everything sent so far has reached every table.
+
+        With the shop paused, that means until nothing more is being sent either.
+        """
+        end = None
+        while end != (end := self.queue_end()):
+            while self.control.execute(
+                "SELECT min(applied_pos) FROM table_state WHERE state = 'running'"
+            ).fetchone()[0] < end - 1:
+                time.sleep(0.5)
+            if self.busy:
+                return
+            time.sleep(10)
 
     def queue_end(self) -> int:
         c = Consumer({"bootstrap.servers": config.KAFKA, "group.id": "pgsync-faults"})
@@ -109,7 +115,7 @@ class Bench:
         t1 = time.time()
         exact = found.verdict != "unknown" and all(
             set(getattr(found, k)) == expected.get(k, set())
-            for k in ("missing", "leftover", "different")
+            for k in KINDS
         )
         after = found
         if found.wrong:
@@ -123,14 +129,14 @@ class Bench:
             "health_shown": health,
             "expected": {k: len(v) for k, v in expected.items()},
             "verdict": found.verdict,
-            "found": {k: len(getattr(found, k)) for k in ("missing", "leftover", "different")},
+            "found": {k: len(getattr(found, k)) for k in KINDS},
             "exactly_right": exact,
             "source_rows": found.source_rows,
             "copy_rows": found.copy_rows,
             "row_count_would_notice": found.source_rows != found.copy_rows,
             "in_flight": found.in_flight,
             "steps": found.steps,
-            "examples": {k: getattr(found, k)[:12] for k in ("missing", "leftover", "different")},
+            "examples": {k: getattr(found, k)[:12] for k in KINDS},
             "seconds_to_find": round(t1 - t0, 1),
             "seconds_to_fix_and_confirm": round(t2 - t1, 1) if found.wrong else None,
             "after_repair": after.verdict,
@@ -216,14 +222,19 @@ def price_changed(b: Bench) -> dict:
 
 def swapped(b: Bench) -> dict:
     """One row lost and another left behind, so the totals still agree."""
-    b.edit_copy("DELETE FROM lake.shop.orders WHERE id = 401")
+    b.edit_copy("DELETE FROM lake.shop.orders WHERE id IN (0, 401)")
     b.edit_copy("INSERT INTO lake.shop.orders SELECT 0, customer_id, status, total, notes,"
                 " updated_at, false, _lsn FROM lake.shop.orders WHERE id = 402")
     return b.judge("One row lost, another left behind", "orders",
                    {"missing": {401}, "leftover": {0}})
 
 
-def repeated(b: Bench) -> dict:
+def doubled(b: Bench) -> dict:
+    b.edit_copy("INSERT INTO lake.shop.orders SELECT * FROM lake.shop.orders WHERE id = 501")
+    return b.judge("One row copied twice", "orders", {"repeated": {501}})
+
+
+def resent(b: Bench) -> dict:
     end = b.queue_end()
     c = Consumer({"bootstrap.servers": config.KAFKA, "group.id": "pgsync-faults"})
     c.assign([TopicPartition(config.TOPIC, 0, max(0, end - 3000))])
@@ -299,14 +310,17 @@ def nothing_wrong(b: Bench, minutes: float = 20) -> dict:
         "could_not_check": verdicts.count("unknown"),
         "rows_compared": compared,
         "rows_left_for_next_check": waiting,
+        "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "pass": set(verdicts) == {"matches"},
     }
 
 
 FAULTS = {
     f.__name__: f
-    for f in (nothing_wrong, lost_place, deleted_by_hand, price_changed, swapped, repeated, killed,
-              discarded, type_changed, emptied)
+    for f in (
+        deleted_by_hand, price_changed, swapped, doubled, resent, killed, discarded,
+        type_changed, lost_place, emptied, nothing_wrong,
+    )
 }
 
 
@@ -314,18 +328,24 @@ def run(names: list[str], path: str) -> int:
     b = Bench()
     b.start_writer()
     b.start_traffic()
-    results = []
+    results = {}
+    if os.path.exists(path):  # running one fault again replaces only its own result
+        with open(path) as f:
+            results = {r["name"]: r for r in json.load(f)}
     try:
         for name in names or FAULTS:
             logging.info("breaking: %s", name)
             try:
-                results.append(FAULTS[name](b))
+                results[name] = {"name": name, **FAULTS[name](b)}
             except Exception as e:
                 logging.exception("%s could not run", name)
-                results.append({"fault": name, "pass": False, "error": repr(e)[:500]})
+                results[name] = {
+                    "name": name, "fault": name, "pass": False, "error": repr(e)[:500]
+                }
             with open(path, "w") as f:
-                json.dump(results, f, indent=1, default=str)
+                everything = list(results.values())
+                json.dump(everything, f, indent=1, default=str)
     finally:
         b.stop_traffic()
         b.kill_writer()
-    return 0 if all(r["pass"] for r in results) else 1
+    return 0 if all(r["pass"] for r in results.values()) else 1

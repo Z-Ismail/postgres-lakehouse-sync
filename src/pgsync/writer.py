@@ -179,15 +179,22 @@ class Writer:
         )
         names = [c.name for c in columns]
         lake.set_progress(self.spark, self.applied[table.name])
+        if any(r[2] == "repeated" for r in latest.values()):
+            # Two rows with one key can't both be right. Clear them, and the merge adds one back.
+            self._merge(
+                f"""DELETE FROM lake.shop.{table.name} WHERE id IN (
+                  SELECT f.id FROM fixes f JOIN lake.shop.{table.name} t ON t.id = f.id
+                  WHERE f.kind = 'repeated' GROUP BY f.id, f.seen HAVING max(t._lsn) = f.seen)"""
+            )
         self._merge(
             f"""MERGE INTO lake.shop.{table.name} t
-            USING (SELECT id, kind = 'leftover' AS _gone, seen, _lsn, {values} FROM fixes) b
+            USING (SELECT id, row_data IS NULL AS _gone, seen, _lsn, {values} FROM fixes) b
             ON t.id = b.id
             WHEN MATCHED AND t._lsn = b.seen THEN UPDATE SET
               {", ".join(f"{c} = b.{c}" for c in names)}, _gone = b._gone, _lsn = b._lsn
-            WHEN NOT MATCHED AND NOT b._gone THEN
+            WHEN NOT MATCHED THEN
               INSERT (id, {", ".join(names)}, _gone, _lsn)
-              VALUES (b.id, {", ".join(f"b.{c}" for c in names)}, false, b._lsn)"""
+              VALUES (b.id, {", ".join(f"b.{c}" for c in names)}, b._gone, b._lsn)"""
         )
         self.control.execute(
             "UPDATE repairs SET applied_at = now() WHERE id = ANY(%s)", ([r[0] for r in waiting],)

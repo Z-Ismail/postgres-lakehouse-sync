@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS checks (
   missing bigint NOT NULL DEFAULT 0,
   leftover bigint NOT NULL DEFAULT 0,
   different bigint NOT NULL DEFAULT 0,
+  repeated bigint NOT NULL DEFAULT 0,
   in_flight bigint NOT NULL DEFAULT 0,
   steps jsonb,
   reason text,
@@ -29,7 +30,7 @@ CREATE TABLE IF NOT EXISTS repairs (
   check_id bigint NOT NULL REFERENCES checks,
   table_name text NOT NULL,
   row_id bigint NOT NULL,
-  kind text NOT NULL,              -- missing | leftover | different
+  kind text NOT NULL,              -- missing | leftover | different | repeated
   seen_lsn bigint,                 -- version of the copied row when it was compared
   new_lsn bigint NOT NULL,
   row_data jsonb,

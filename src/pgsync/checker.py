@@ -22,6 +22,7 @@ from .contract import Table, load
 
 FANOUT = 64  # how many pieces each block is split into
 LEAF = 256  # compare row by row once a block spans this many ids
+KINDS = ("missing", "leftover", "different", "repeated")
 
 
 @dataclass
@@ -34,6 +35,7 @@ class Result:
     missing: list[int] = field(default_factory=list)
     leftover: list[int] = field(default_factory=list)
     different: list[int] = field(default_factory=list)
+    repeated: list[int] = field(default_factory=list)
     in_flight: int = 0
     steps: list[dict] = field(default_factory=list)
     source_ms: float = 0
@@ -41,7 +43,7 @@ class Result:
 
     @property
     def wrong(self) -> int:
-        return len(self.missing) + len(self.leftover) + len(self.different)
+        return sum(len(getattr(self, kind)) for kind in KINDS)
 
 
 def widths(low: int, high: int) -> list[int]:
@@ -233,22 +235,26 @@ class Checker:
             ).fetchall()
         )
         result.source_ms += (time.time() - began) * 1000
-        ours, seen = {}, {}
+        ours, seen, repeated = {}, {}, set()
         for i, version, deleted, h in self.spark.sql(
             f"SELECT id, _lsn, _gone, h FROM copied WHERE {self._within(suspects, span)}"
         ).collect():
-            seen[i] = version
+            if i in seen:
+                repeated.add(i)
+            seen[i] = max(version, seen.get(i, version))
             if not deleted:
                 ours[i] = h
-        result.missing = sorted(theirs.keys() - ours.keys())
-        result.leftover = sorted(ours.keys() - theirs.keys())
-        result.different = sorted(i for i in theirs.keys() & ours.keys() if theirs[i] != ours[i])
-        result.verdict = "wrong" if result.wrong else "matches"
-        return [
-            (i, kind, seen.get(i))
-            for kind in ("missing", "leftover", "different")
-            for i in getattr(result, kind)
-        ]
+        result.repeated = sorted(repeated)
+        result.missing = sorted(theirs.keys() - ours.keys() - repeated)
+        result.leftover = sorted(ours.keys() - theirs.keys() - repeated)
+        both = (theirs.keys() & ours.keys()) - repeated
+        result.different = sorted(i for i in both if theirs[i] != ours[i])
+        if result.wrong:
+            result.verdict = "wrong"
+        else:
+            # Never explain a difference away. The blocks disagreed, so something is off.
+            result.reason = "blocks differ, but no wrong row was found"
+        return [(i, kind, seen.get(i)) for kind in KINDS for i in getattr(result, kind)]
 
     # Repairing
 
@@ -290,11 +296,12 @@ class Checker:
     def _save(self, r: Result, as_of, began) -> None:
         r.check_id = self.control.execute(
             """INSERT INTO checks (table_name, verdict, as_of, source_rows, copy_rows, missing,
-                 leftover, different, in_flight, steps, reason, source_ms, took_ms)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+                 leftover, different, repeated, in_flight, steps, reason, source_ms, took_ms)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
             (
                 r.table, r.verdict, as_of, r.source_rows, r.copy_rows, len(r.missing),
-                len(r.leftover), len(r.different), r.in_flight, Json(r.steps), r.reason,
+                len(r.leftover), len(r.different), len(r.repeated), r.in_flight, Json(r.steps),
+                r.reason,
                 int(r.source_ms), int((time.time() - began) * 1000),
             ),
         ).fetchone()[0]

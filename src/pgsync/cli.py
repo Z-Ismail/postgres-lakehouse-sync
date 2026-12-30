@@ -80,14 +80,15 @@ def status() -> None:
     with psycopg.connect(config.control_dsn()) as c:
         rows = c.execute(
             """SELECT DISTINCT ON (table_name) table_name, verdict, as_of, source_rows,
-                 missing, leftover, different, reason
+                 missing, leftover, different, repeated, reason
                FROM checks ORDER BY table_name, id DESC"""
         ).fetchall()
     print(f"{'table':14}{'result':10}{'as of':22}{'rows':>12}  detail")
-    for name, verdict, as_of, n, missing, leftover, different, reason in rows:
+    for name, verdict, as_of, n, missing, leftover, different, repeated, reason in rows:
         detail = reason or ", ".join(
             f"{v} {k}" for k, v in
-            (("missing", missing), ("left over", leftover), ("different", different)) if v
+            (("missing", missing), ("left over", leftover), ("different", different),
+             ("repeated", repeated)) if v
         )
         count = "" if n is None else f"{n:,}"
         print(f"{name:14}{verdict:10}{as_of:%Y-%m-%d %H:%M:%S}   {count:>12}  {detail}")
