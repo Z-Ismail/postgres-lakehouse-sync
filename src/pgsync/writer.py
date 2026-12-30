@@ -11,7 +11,7 @@ import time
 from multiprocessing.pool import ThreadPool
 
 import psycopg
-from confluent_kafka import Consumer, TopicPartition
+from confluent_kafka import Consumer, KafkaException, TopicPartition
 
 from . import config, lake
 from .contract import UNCHANGED, Table, actual_columns, differences, load
@@ -42,7 +42,12 @@ class Writer:
 
     def collect(self) -> int:
         part = TopicPartition(config.TOPIC, 0)
-        low, high = self.queue.get_watermark_offsets(part, timeout=10)
+        try:
+            low, high = self.queue.get_watermark_offsets(part, timeout=10)
+        except KafkaException as e:
+            if "UNKNOWN" not in str(e):
+                raise
+            return 0  # Debezium hasn't sent anything yet, so the queue doesn't exist
         start = self.logged + 1
         if start < low:
             lake.incident(
