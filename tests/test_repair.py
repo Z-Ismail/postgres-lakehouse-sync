@@ -6,7 +6,7 @@ import pytest
 from pgsync import config, lake
 from pgsync.writer import Writer
 
-ROW = 900
+ROW = 901  # an order without a long note, which Postgres would not send again
 
 
 @pytest.fixture(scope="module")

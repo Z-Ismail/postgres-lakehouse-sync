@@ -105,6 +105,14 @@ class Bench:
                     raise
                 time.sleep(1)
 
+    def quiet_orders(self, n: int) -> list[int]:
+        """Orders the shop leaves alone that still exist, so every run has something to break."""
+        rows = self.source.execute(
+            "SELECT id FROM orders WHERE id BETWEEN 502 AND %s ORDER BY id LIMIT %s", (QUIET, n)
+        ).fetchall()
+        assert len(rows) == n, "not enough untouched orders left, start with a fresh shop"
+        return [r[0] for r in rows]
+
     # What gets recorded
 
     def judge(self, name: str, table: str, expected: dict[str, set[int]], note: str = "") -> dict:
@@ -155,23 +163,26 @@ def lost_place(b: Bench) -> dict:
     capture.call("PUT", "/connectors/shop/stop")
     b.wait_capture("STOPPED")
     b.source.execute("SELECT pg_drop_replication_slot(%s)", (config.SLOT,))
-    gone = set(range(1, 51))
-    b.source.execute("DELETE FROM orders WHERE id <= 50")
-    b.source.execute("UPDATE orders SET status = 'refunded' WHERE id BETWEEN 51 AND 80")
+    rows = b.quiet_orders(80)
+    gone, changed = rows[:50], rows[50:]
+    b.source.execute("DELETE FROM orders WHERE id = ANY(%s)", (gone,))
+    b.source.execute("UPDATE orders SET status = 'refunded' WHERE id = ANY(%s)", (changed,))
     capture.start(contract.load(config.CONTRACT), **{"snapshot.mode": "when_needed"})
     capture.call("PUT", "/connectors/shop/resume")
     b.wait_capture()
     b.settle()  # every table is being copied again, which takes a while
     b.start_traffic()
-    return b.judge("Lost its place, copied everything again", "orders", {"leftover": gone})
+    return b.judge("Lost its place, copied everything again", "orders", {"leftover": set(gone)})
 
 
 def discarded(b: Bench) -> dict:
     b.stop_traffic()
     b.settle()
     b.kill_writer()
-    b.source.execute("UPDATE orders SET status = 'on hold' WHERE id BETWEEN 101 AND 130")
-    b.source.execute("DELETE FROM orders WHERE id BETWEEN 131 AND 140")
+    rows = b.quiet_orders(40)
+    changed, gone = rows[:30], rows[30:]
+    b.source.execute("UPDATE orders SET status = 'on hold' WHERE id = ANY(%s)", (changed,))
+    b.source.execute("DELETE FROM orders WHERE id = ANY(%s)", (gone,))
     time.sleep(4)
     # Stand in for the queue's time limit running out while nobody was reading.
     part = {"topic": config.TOPIC, "partition": 0, "offset": b.queue_end()}
@@ -185,7 +196,7 @@ def discarded(b: Bench) -> dict:
     b.start_writer()
     b.start_traffic()
     return b.judge("Changes discarded before they were read", "orders",
-                   {"different": set(range(101, 131)), "leftover": set(range(131, 141))})
+                   {"different": set(changed), "leftover": set(gone)})
 
 
 def killed(b: Bench) -> dict:
@@ -291,16 +302,37 @@ def emptied(b: Bench) -> dict:
     return out
 
 
+def measure_lag(stop: threading.Event, seconds: list[float]) -> None:
+    """How long a change takes to be readable in every table, again and again."""
+    b = Bench.__new__(Bench)  # its own connections, and no second Spark
+    b.source = psycopg.connect(config.SOURCE, autocommit=True)
+    b.control = psycopg.connect(config.control_dsn(), autocommit=True)
+    while not stop.is_set():
+        began = time.time()
+        b.source.execute(f"INSERT INTO {config.MARKER} DEFAULT VALUES")
+        time.sleep(1)
+        end = b.queue_end() - 1  # at or just past the marker, so this never flatters
+        while b.control.execute(
+            "SELECT min(applied_pos) FROM table_state").fetchone()[0] < end:
+            time.sleep(0.2)
+        seconds.append(time.time() - began)
+
+
 def nothing_wrong(b: Bench, minutes: float = 20) -> dict:
     """No fault at all. Any 'wrong' here would be a false alarm."""
     until, verdicts, compared, waiting = time.time() + minutes * 60, [], 0, 0
     tables = list(contract.load(config.CONTRACT))
-    before = b.queue_end()
+    before, stop, lags = b.queue_end(), threading.Event(), []
+    probe = threading.Thread(target=measure_lag, args=(stop, lags))
+    probe.start()
     while time.time() < until:
         r = b.checker.check(tables[len(verdicts) % len(tables)])
         verdicts.append(r.verdict)
         compared += r.source_rows or 0
         waiting += r.in_flight
+    stop.set()
+    probe.join()
+    lags.sort()
     return {
         "fault": "Nothing goes wrong",
         "minutes": minutes,
@@ -309,6 +341,8 @@ def nothing_wrong(b: Bench, minutes: float = 20) -> dict:
         "false_alarms": verdicts.count("wrong"),
         "could_not_check": verdicts.count("unknown"),
         "rows_compared": compared,
+        "lag_seconds": {"tries": len(lags), "median": round(lags[len(lags) // 2], 1),
+                        "95 in 100": round(lags[int(len(lags) * 0.95)], 1)},
         "rows_left_for_next_check": waiting,
         "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "pass": set(verdicts) == {"matches"},
