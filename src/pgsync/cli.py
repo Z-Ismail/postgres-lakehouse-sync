@@ -23,6 +23,7 @@ def main() -> None:
     a.add_argument("tables", nargs="*", help="all of them if left out")
     a.add_argument("--repair", action="store_true", help="fix the wrong rows, then check again")
     sub.add_parser("status", help="does each table match, and as of when?")
+    sub.add_parser("tidy", help="merge small files and drop old snapshots")
     a = sub.add_parser("break", help="break things on purpose and record what happens")
     a.add_argument("faults", nargs="*", help="all of them if left out")
     a.add_argument("--out", default="results/faults.json")
@@ -49,6 +50,10 @@ def main() -> None:
         sys.exit(check(args.tables, args.repair))
     elif args.command == "status":
         status()
+    elif args.command == "tidy":
+        from . import lake
+
+        lake.tidy(lake.spark("pgsync-tidy"), contract.load(config.CONTRACT))
     elif args.command == "break":
         from .faults import run
 
@@ -84,7 +89,8 @@ def status() -> None:
             f"{v} {k}" for k, v in
             (("missing", missing), ("left over", leftover), ("different", different)) if v
         )
-        print(f"{name:14}{verdict:10}{as_of:%Y-%m-%d %H:%M:%S}   {n if n is not None else '':>12}  {detail}")
+        count = "" if n is None else f"{n:,}"
+        print(f"{name:14}{verdict:10}{as_of:%Y-%m-%d %H:%M:%S}   {count:>12}  {detail}")
 
 
 if __name__ == "__main__":

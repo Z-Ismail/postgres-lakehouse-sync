@@ -126,3 +126,20 @@ def incident(control: psycopg.Connection, kind: str, detail: str) -> None:
 
 def dumps(value) -> str:
     return json.dumps(value, separators=(",", ":"))
+
+
+def tidy(s: SparkSession, tables) -> None:
+    """Merge the many small files that frequent saves leave, and drop old snapshots."""
+    for name in [LOG, *(f"lake.shop.{t}" for t in tables)]:
+        # Carry the position forward, so expiring old commits can't lose the table's place.
+        set_progress(s, progress(s, name))
+        s.sql(
+            f"CALL lake.system.rewrite_data_files(table => '{name}',"
+            " options => map('remove-dangling-deletes', 'true',"
+            " 'partial-progress.enabled', 'true'))"
+        )
+        s.sql(
+            f"CALL lake.system.expire_snapshots(table => '{name}',"
+            " older_than => current_timestamp() - INTERVAL 1 DAY, retain_last => 50)"
+        )
+    set_progress(s, None)

@@ -2,7 +2,9 @@
 
 import os
 
-SOURCE = os.getenv("PGSYNC_SOURCE", "host=localhost port=5433 user=postgres password=local dbname=shop")
+SOURCE = os.getenv(
+    "PGSYNC_SOURCE", "host=localhost port=5433 user=postgres password=local dbname=shop"
+)
 CONTROL_HOST = os.getenv("PGSYNC_CONTROL_HOST", "localhost:5434")
 CONTROL_USER = os.getenv("PGSYNC_CONTROL_USER", "postgres")
 CONTROL_PASSWORD = os.getenv("PGSYNC_CONTROL_PASSWORD", "local")

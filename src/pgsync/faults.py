@@ -71,6 +71,15 @@ class Bench:
                 raise TimeoutError(f"Debezium is {capture.status()}, expected {state}")
             time.sleep(0.5)
 
+    def settle(self) -> None:
+        """Wait until everything sent so far has reached every table."""
+        time.sleep(3)
+        end = self.queue_end() - 1
+        while self.control.execute(
+            "SELECT min(applied_pos) FROM table_state WHERE state = 'running'"
+        ).fetchone()[0] < end:
+            time.sleep(0.5)
+
     def queue_end(self) -> int:
         c = Consumer({"bootstrap.servers": config.KAFKA, "group.id": "pgsync-faults"})
         try:
@@ -134,6 +143,9 @@ class Bench:
 
 
 def lost_place(b: Bench) -> dict:
+    # The shop pauses while changes are being missed, so the right answer stays exact.
+    b.stop_traffic()
+    b.settle()
     capture.call("PUT", "/connectors/shop/stop")
     b.wait_capture("STOPPED")
     b.source.execute("SELECT pg_drop_replication_slot(%s)", (config.SLOT,))
@@ -143,42 +155,30 @@ def lost_place(b: Bench) -> dict:
     capture.start(contract.load(config.CONTRACT), **{"snapshot.mode": "when_needed"})
     capture.call("PUT", "/connectors/shop/resume")
     b.wait_capture()
+    b.start_traffic()
     return b.judge("Lost its place, copied everything again", "orders", {"leftover": gone})
 
 
 def discarded(b: Bench) -> dict:
+    b.stop_traffic()
+    b.settle()
     b.kill_writer()
-    time.sleep(2)
     b.source.execute("UPDATE orders SET status = 'on hold' WHERE id BETWEEN 101 AND 130")
     b.source.execute("DELETE FROM orders WHERE id BETWEEN 131 AND 140")
-    time.sleep(6)
+    time.sleep(4)
     # Stand in for the queue's time limit running out while nobody was reading.
-    b.stop_traffic()
-    time.sleep(3)
-    end, plan = b.queue_end(), {"version": 1}
-    plan["partitions"] = [{"topic": config.TOPIC, "partition": 0, "offset": end}]
+    part = {"topic": config.TOPIC, "partition": 0, "offset": b.queue_end()}
     subprocess.run(
         ["docker", "compose", "exec", "-T", "kafka", "sh", "-c",
          "cat > /tmp/d.json && /opt/kafka/bin/kafka-delete-records.sh"
          " --bootstrap-server localhost:9092 --offset-json-file /tmp/d.json"],
-        input=json.dumps(plan), text=True, check=True, capture_output=True,
+        input=json.dumps({"version": 1, "partitions": [part]}),
+        text=True, check=True, capture_output=True,
     )
-    b.start_traffic()
     b.start_writer()
-    lost = b.checker.check("orders")
-    out = b.judge("Changes discarded before they were read", "orders",
-                  {k: set(getattr(lost, k)) for k in ("missing", "leftover", "different")})
-    planted = {"different": set(range(101, 131)), "leftover": set(range(131, 141))}
-    out["planted_found"] = all(v <= set(getattr(lost, k)) for k, v in planted.items())
-    out["pass"] = out["pass"] and out["planted_found"]
-    out["note"] = "Shop changes in the same gap were lost too, so more rows are wrong than the 40."
-    b.checker.check("order_items", repair=True)
-    b.checker.check("payments", repair=True)
-    b.checker.check("products", repair=True)
-    b.checker.check("customers", repair=True)
-    for t in ("order_items", "payments", "products", "customers"):
-        b.checker.wait_for_repairs(t)
-    return out
+    b.start_traffic()
+    return b.judge("Changes discarded before they were read", "orders",
+                   {"different": set(range(101, 131)), "leftover": set(range(131, 141))})
 
 
 def killed(b: Bench) -> dict:
@@ -250,7 +250,7 @@ def type_changed(b: Bench) -> dict:
         old = f.read()
     try:
         with open(config.CONTRACT, "w") as f:
-            f.write(old.replace("price: numeric(12,2)\n    stock", "price: numeric(14,4)\n    stock"))
+            f.write(old.replace(" price: numeric(12,2)", " price: numeric(14,4)"))
         time.sleep(15)
         out = b.judge("A column changed type", "products", {})
         out["while_stopped"] = {"products": stopped.reason, "orders": others.verdict}
@@ -268,7 +268,7 @@ def type_changed(b: Bench) -> dict:
 def emptied(b: Bench) -> dict:
     """Debezium leaves out TRUNCATE unless it's told not to."""
     b.stop_traffic()
-    time.sleep(12)
+    b.settle()
     ids = {r[0] for r in b.source.execute("SELECT id FROM payments").fetchall()}
     b.source.execute("TRUNCATE payments")
     out = b.judge("A table emptied in Postgres", "payments", {"leftover": ids})

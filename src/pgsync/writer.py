@@ -122,7 +122,7 @@ class Writer:
             if rows:
                 lake.set_progress(self.spark, self.logged)
                 columns = [c.name for c in table.columns if c.name != "id"]
-                self.spark.sql(
+                self._merge(
                     f"""MERGE INTO lake.shop.{name} t
                     USING (SELECT id, _gone, _lsn, {typed} FROM batch_{name}) b ON t.id = b.id
                     WHEN MATCHED AND b._lsn > t._lsn THEN UPDATE SET
@@ -138,6 +138,18 @@ class Writer:
             return rows
         finally:
             batch.unpersist()
+
+    def _merge(self, sql: str) -> None:
+        """Run a merge, again if something else changed the table at the same moment."""
+        for attempt in range(5):
+            try:
+                self.spark.sql(sql)
+                return
+            except Exception as e:
+                if "conflict" not in str(e).lower() or attempt == 4:
+                    raise
+                logging.info("another job changed the table first, trying again")
+                time.sleep(attempt + 1)
 
     # Repairs found by the checker
 
@@ -162,7 +174,7 @@ class Writer:
         )
         names = [c.name for c in columns]
         lake.set_progress(self.spark, self.applied[table.name])
-        self.spark.sql(
+        self._merge(
             f"""MERGE INTO lake.shop.{table.name} t
             USING (SELECT id, kind = 'leftover' AS _gone, seen, _lsn, {values} FROM fixes) b
             ON t.id = b.id

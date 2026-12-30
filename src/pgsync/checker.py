@@ -162,7 +162,9 @@ class Checker:
         suspects = [low]
         previous = high - low + 1
         for level, width in enumerate(widths(low, high)):
-            theirs = self._source_prints(source, table, suspects, previous, low, width, later, result)
+            theirs = self._source_prints(
+                source, table, suspects, previous, low, width, later, result
+            )
             ours = self._copy_prints(suspects, previous, low, width, first=level == 0)
             if level == 0:
                 result.source_rows = sum(p[0] for p in theirs.values())

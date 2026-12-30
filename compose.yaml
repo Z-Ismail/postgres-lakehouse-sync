@@ -48,3 +48,23 @@ services:
     command: ["server", "-dir=/data", "-s3", "-s3.config=/etc/s3.json", "-ip.bind=0.0.0.0", "-volume.max=50", "-master.volumeSizeLimitMB=256"]
     volumes: ["./config/s3.json:/etc/s3.json:ro"]
     ports: ["8333:8333"]
+  writer:
+    build: &sync {context: ., dockerfile: docker/sync.Dockerfile, target: sync}
+    restart: unless-stopped
+    environment: &env
+      PGSYNC_SOURCE: host=source user=postgres password=local dbname=shop
+      PGSYNC_CONTROL_HOST: control:5432
+      PGSYNC_KAFKA: kafka:9092
+      PGSYNC_CONNECT: http://connect:8083
+      PGSYNC_S3: http://storage:8333
+    volumes: ["./contract.yml:/app/contract.yml:ro"]
+    depends_on: &ready
+      control: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+      storage: {condition: service_started}
+  airflow:
+    build: {<<: *sync, target: airflow}
+    environment: *env
+    volumes: ["./contract.yml:/app/contract.yml:ro"]
+    depends_on: *ready
+    ports: ["8080:8080"]
