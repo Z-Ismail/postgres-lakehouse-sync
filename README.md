@@ -32,9 +32,9 @@ A copy that is behind is reported as `unknown`, never as `wrong`.
 
 ## Results
 
-Recorded on 30 December 2026 on one machine with 4 processors and 16 GB of memory. The shop is made up: about 1 million orders, 2 million order items and 1 million payments, with 40 transactions a second arriving during the tests. Raw results are in [`results/faults.json`](results/faults.json).
+Recorded on 30 December 2026 on one machine with 4 processors and 16 GB of memory. The shop is made up: about 1 million orders, 2 million order items and 1 million payments, with 40 transactions a second arriving during every check except the emptied table's. Raw results are in [`results/faults.json`](results/faults.json).
 
-| What went wrong | Wrong rows | Counting rows | This checker | Time to find |
+| What went wrong | Wrong rows | Counting rows | This checker | Check took |
 | --- | --- | --- | --- | --- |
 | A table emptied in Postgres | 1,053,025 | noticed | exact rows found and fixed | 64 s |
 | Lost its place, copied everything again | 50 | noticed | exact rows found and fixed | 42 s |
@@ -45,9 +45,10 @@ Recorded on 30 December 2026 on one machine with 4 processors and 16 GB of memor
 | Rows deleted from the copy | 40 | noticed | exact rows found and fixed | 64 s |
 | Changes repeated, out of order | 0 | agreed | no false alarm | 42 s |
 | Writer killed while saving | 0 | agreed | no false alarm | 70 s |
-| A column changed type | 0 | agreed | table stopped, then caught up | 24 s |
+| A column changed type | 0 | agreed | no false alarm | 24 s |
 
-- **False alarms:** none in 47 checks over 20 minutes, while 160,633 changes arrived.
+- **False alarms:** none in 47 checks over 20 minutes, while 160,633 changes arrived. For this test the checks ran one after another, a table at a time, instead of every 15 minutes.
+- **The changed column:** that table stopped and said why, and a check of it answered `unknown`. The 24 seconds is the check made after the new type was agreed, on a small table of 9,570 rows.
 - **Delay:** a change was readable in every table within 25 seconds, 95 times in 100. The middle value was 22.
 - **First load:** 4.2 million rows in just under 7 minutes.
 - **Load on Postgres:** checking the largest table kept it busy for 8 to 19 seconds.

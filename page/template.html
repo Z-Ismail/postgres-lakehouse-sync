@@ -29,6 +29,7 @@ button:focus-visible{outline:3px solid var(--bad);outline-offset:2px}
 .tiles i.bad{background:var(--bad)}.tiles i.none{background:none;border:1.5px dashed currentColor;opacity:.45}
 .rows{grid-template-columns:repeat(4,1fr)}
 .rows b{display:flex;align-items:center;justify-content:center;font-size:clamp(13px,1.5vw,16px);font-weight:600;background:#ffffff2e;border-radius:2px;font-variant-numeric:tabular-nums;text-align:center;overflow-wrap:anywhere}
+.one{grid-template-columns:1fr!important}.one b{font:700 clamp(40px,8vw,92px)/1 Gabarito,sans-serif}
 .ice .rows b{background:light-dark(#b0d8e6,#2d5667)}.ice .rows b.bad{background:var(--bad);color:#fff}.rows b.gone{background:none!important;border:1.5px dashed currentColor;font-weight:400}
 .say{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px 30px;align-items:center;padding:20px 0 0}
 .say p{min-height:5.2em;font-size:18px;max-width:none}.say strong{font-weight:600}
@@ -51,7 +52,7 @@ ul{margin:0;padding-left:1.1em;display:grid;gap:9px}.foot{color:var(--quiet);fon
 table,tbody,tr,td{display:block}thead{display:none}tr{padding:12px 0;border-bottom:1px solid var(--line)}td{border:0;padding:2px 0}td[data-l]::before{content:attr(data-l) ': ';color:var(--quiet);font-weight:400}td:first-child{font-weight:600}.rows{grid-template-columns:repeat(3,1fr)}}
 </style></head><body>
 <div class="in top">
-<h1>The pipeline says it’s fine. @HERO@ rows are wrong.</h1>
+<h1>One price is wrong. The pipeline says it’s fine.</h1>
 <p>This keeps a live copy of a shop’s Postgres database for reporting, and keeps proving the copy is right. When rows are wrong, it finds exactly which ones and fixes only those.</p>
 <p class="tools">Postgres, Debezium, Kafka, PySpark, Iceberg, Airflow</p>
 </div>
@@ -67,8 +68,8 @@ table,tbody,tr,td{display:block}thead{display:none}tr{padding:12px 0;border-bott
 </div>
 <div class="band"><div class="in nums" id="nums"></div></div>
 <div class="in"><h2>Broken @N@ ways, with the right answer known each time</h2>
-<p style="margin-top:12px">The shop kept taking orders while each check ran. Counting rows on both sides is the simple check many teams use, so every fault was tried against that too.</p>
-<div class="scroll"><table><thead><tr><th>What went wrong</th><th>Wrong rows</th><th>Counting rows</th><th>This checker</th><th>Time to find</th></tr></thead><tbody id="tab"></tbody></table></div></div>
+<p style="margin-top:12px">The shop kept taking orders during every check but one: it was paused for the emptied table. Counting rows on both sides is the simple check many teams use, so every fault was tried against that too.</p>
+<div class="scroll"><table><thead><tr><th>What went wrong</th><th>Wrong rows</th><th>Counting rows</th><th>This checker</th><th>Check took</th></tr></thead><tbody id="tab"></tbody></table></div></div>
 <div class="cold"><div class="in two"><div><h2>How do you compare two things that never stop changing?</h2><p style="margin-top:14px">Orders change while they’re being checked, so a slow copy can look like a broken one. The checker pins a single moment on both sides, then compares only that.</p></div>
 <ol>
 <li><h3>Freeze the view</h3><p>Postgres can show a table exactly as it was at one moment, while the shop carries on. This is called a snapshot.</p></li>
@@ -112,13 +113,13 @@ function draw(){const d=D.faults[cur],fr=frames(d);at=Math.min(at,fr.length-1);c
  $('pick').innerHTML=D.faults.map((q,i)=>`<button aria-pressed="${i===cur}" data-i="${i}">${q.name}</button>`).join('');
  $('say').innerHTML=x.t;$('back').disabled=!at;$('next').textContent=at===fr.length-1?'Start again':'Next';
  const fixed=x.k==='fixed';$('pgn').textContent=f(d.pg)+' rows';$('icn').textContent=f(fixed?d.pg:d.copy)+' rows';
- if(x.k==='rows'){const c=d.sample;for(const[e,ours]of[['pgt',0],['ict',1]]){const el=$(e);el.className='tiles rows';el.style.gridTemplateColumns='';el.innerHTML=c.map(r=>{const v=ours?r.copy:r.pg;return v===null?`<b class="gone">${ours?'missing':'gone'}</b>`:`<b class="${ours?'bad':''}">${v}</b>`}).join('')}}
+ if(x.k==='rows'){const c=d.sample;for(const[e,ours]of[['pgt',0],['ict',1]]){const el=$(e);el.className=c.length===1?'tiles rows one':'tiles rows';el.style.gridTemplateColumns='';el.innerHTML=c.map(r=>{const v=ours?r.copy:r.pg;return v===null?`<b class="gone">${ours?'missing':'gone'}</b>`:`<b class="${ours?'bad':''}">${v}</b>`}).join('')}}
  else{const s=x.k==='level'?lv[x.i]:lv[0],b=new Set(s.bad);tiles($('pgt'),s.within,b,false);if(!d.pg)for(const t of $('pgt').children)t.className='none';if(fixed&&!d.pg){tiles($('ict'),s.within,b,false);for(const t of $('ict').children)t.className='none'}else tiles($('ict'),s.within,b,x.k==='level')}
  const known=!['start','green'].includes(x.k),w=wrong(d),L=[['Debezium',d.debezium==='RUNNING'?'Running':d.debezium,1],['If you counted rows',fixed||d.pg===d.copy?'Agrees':`${f(Math.abs(d.pg-d.copy))} out`,fixed||d.pg===d.copy],['This checker',fixed?'Matches':known?(w?plural(w,'wrong row'):'Checking'):'Not run yet',fixed?1:known&&w?0:null]];
  $('lights').innerHTML=L.map(([a,b,c])=>`<div>${a}<b class="${c===null?'':c?'yes':'no'}">${b}</b></div>`).join('')}
 $('pick').onclick=e=>{const b=e.target.closest('button');if(b){cur=+b.dataset.i;at=0;draw();$('pick').children[cur].focus()}};
 $('next').onclick=()=>{at=at===frames(D.faults[cur]).length-1?0:at+1;draw()};$('back').onclick=()=>{at--;draw()};
 $('nums').innerHTML=D.nums.map(n=>`<div><b>${n[0]}</b><span>${n[1]}</span></div>`).join('');
-$('tab').innerHTML=D.table.map(r=>`<tr><td>${r[0]}</td><td data-l="Wrong rows">${r[1]}</td><td data-l="Counting rows"><span class="${r[2]==='Missed it'?'no':''}">${r[2]}</span></td><td data-l="This checker"><span class="yes">${r[3]}</span></td><td data-l="Time to find">${r[4]}</td></tr>`).join('');
+$('tab').innerHTML=D.table.map(r=>`<tr><td>${r[0]}</td><td data-l="Wrong rows">${r[1]}</td><td data-l="Counting rows"><span class="${r[2]==='Missed it'?'no':''}">${r[2]}</span></td><td data-l="This checker"><span class="yes">${r[3]}</span></td><td data-l="Check took">${r[4]}</td></tr>`).join('');
 draw();
 }</script></body></html>

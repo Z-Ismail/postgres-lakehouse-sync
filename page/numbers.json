@@ -1,7 +1,7 @@
 [
  [
-  "10 of 10",
-  "planted faults handled correctly"
+  "7 of 7",
+  "faults that left wrong rows, found and fixed"
  ],
  [
   "0",
@@ -13,6 +13,6 @@
  ],
  [
   "25 s",
-  "or less behind Postgres, 95 times in 100"
+  "behind Postgres at most, 95% of the time"
  ]
 ]
