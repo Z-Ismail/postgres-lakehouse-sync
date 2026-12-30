@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Postgres to Lakehouse Sync</title>
+<link href="https://fonts.googleapis.com/css2?family=Gabarito:wght@600;700&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--pg:#24507a;--pgt:#fff;--pgq:#c5d9ec;--ice:light-dark(#d9eef5,#173642);--icet:light-dark(#10303d,#e2f3f9);--iceq:light-dark(#3f6472,#a4c6d3);--bg:light-dark(#fff,#0b1c26);--ink:light-dark(#122833,#e6f1f6);--quiet:light-dark(#4d6673,#9db7c3);--line:light-dark(#c4d6de,#2b4654);--bad:#e8391d;--badt:light-dark(#b82509,#ff8a73);--ok:light-dark(#0c6b58,#6fd3bb)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 'Instrument Sans',system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Gabarito,system-ui,sans-serif;font-weight:700;line-height:1.08;margin:0;text-wrap:balance}
+h1{font-size:clamp(32px,5vw,50px)}h2{font-size:clamp(27px,3.4vw,38px)}h3{font-size:20px;line-height:1.2}
+p{margin:0;max-width:66ch}a{color:inherit;text-underline-offset:3px}
+.in{max-width:1180px;margin:auto;padding:clamp(28px,4.5vw,60px) max(16px,3vw)}
+.top{display:grid;gap:14px;padding-bottom:26px}.top p{font-size:19px}
+.tools{color:var(--quiet);font-size:15px}
+/* replay */
+.pick{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px}
+button{font:inherit;font-size:16px;min-height:44px;padding:8px 14px;border:1.5px solid var(--line);background:none;color:var(--ink);border-radius:4px;cursor:pointer;text-align:left}
+button:focus-visible{outline:3px solid var(--bad);outline-offset:2px}
+.pick button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.stage{display:grid;grid-template-columns:1fr 1fr}
+.side{padding:clamp(14px,2.4vw,30px)}
+.pg{background:var(--pg);color:var(--pgt)}.ice{background:var(--ice);color:var(--icet)}
+.side header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 14px;margin-bottom:14px}
+.side header span{font-size:15px;font-variant-numeric:tabular-nums}
+.pg header span{color:var(--pgq)}.ice header span{color:var(--iceq)}
+.tiles{display:grid;grid-template-columns:repeat(8,1fr);gap:clamp(3px,.5vw,6px);height:clamp(190px,32vw,350px);grid-auto-rows:1fr}
+.tiles i{background:#ffffff2e;border-radius:2px}.ice .tiles i{background:light-dark(#8fc3d5,#3a6779)}
+.tiles i.bad{background:var(--bad)}.tiles i.none{background:none;border:1.5px dashed currentColor;opacity:.45}
+.rows{grid-template-columns:repeat(4,1fr)}
+.rows b{display:flex;align-items:center;justify-content:center;font-size:clamp(13px,1.5vw,16px);font-weight:600;background:#ffffff2e;border-radius:2px;font-variant-numeric:tabular-nums;text-align:center;overflow-wrap:anywhere}
+.ice .rows b{background:light-dark(#b0d8e6,#2d5667)}.ice .rows b.bad{background:var(--bad);color:#fff}.rows b.gone{background:none!important;border:1.5px dashed currentColor;font-weight:400}
+.say{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px 30px;align-items:center;padding:20px 0 0}
+.say p{min-height:5.2em;font-size:18px;max-width:none}.say strong{font-weight:600}
+.step{display:flex;gap:8px}.go{background:var(--bad);border-color:var(--bad);color:#fff;font-weight:600}
+.step button:disabled{opacity:.4;cursor:default}
+.lights{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 24px;padding-top:18px;margin-top:18px;border-top:1.5px solid var(--line)}
+.lights div{font-size:15px;color:var(--quiet)}.lights b{display:block;font-size:18px;font-weight:600;color:var(--ink)}
+.lights b.no{color:var(--badt)}.lights b.yes{color:var(--ok)}
+/* numbers */
+.band{background:var(--pg);color:#fff}.nums{display:grid;grid-template-columns:repeat(4,1fr);gap:26px}
+.nums b{font:700 clamp(36px,5vw,58px)/1 Gabarito,sans-serif;display:block;margin-bottom:8px}.nums span{color:var(--pgq);font-size:16px;display:block;line-height:1.4}
+.two{display:grid;grid-template-columns:1fr 1.4fr;gap:26px 56px}
+ol{margin:0;padding:0;list-style:none;display:grid;gap:20px}ol p{color:var(--quiet)}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;margin-top:24px}th,td{text-align:left;padding:11px 14px 11px 0;border-bottom:1px solid var(--line);vertical-align:top}th{font-weight:600}td{font-variant-numeric:tabular-nums}
+.no{color:var(--badt);font-weight:600}.yes{color:var(--ok);font-weight:600}
+.cold{background:var(--ice);color:var(--icet)}.dec{display:grid;grid-template-columns:repeat(3,1fr);gap:26px 36px;margin-top:26px}.dec p{font-size:16px;margin-top:8px}.dec p+p{color:var(--iceq)}
+ul{margin:0;padding-left:1.1em;display:grid;gap:9px}.foot{color:var(--quiet);font-size:15px}
+@media(max-width:820px){.nums{grid-template-columns:1fr 1fr}.two,.dec{grid-template-columns:minmax(0,1fr)}.say{grid-template-columns:minmax(0,1fr)}.say p{min-height:7em}}
+@media(max-width:600px){.lights{grid-template-columns:1fr}.lights div{display:flex;justify-content:space-between;gap:12px;align-items:baseline}.lights b{text-align:right}
+table,tbody,tr,td{display:block}thead{display:none}tr{padding:12px 0;border-bottom:1px solid var(--line)}td{border:0;padding:2px 0}td[data-l]::before{content:attr(data-l) ': ';color:var(--quiet);font-weight:400}td:first-child{font-weight:600}.rows{grid-template-columns:repeat(3,1fr)}}
+</style></head><body>
+<div class="in top">
+<h1>The pipeline says it’s fine. @HERO@ rows are wrong.</h1>
+<p>This keeps a live copy of a shop’s Postgres database for reporting, and keeps proving the copy is right. When rows are wrong, it finds exactly which ones and fixes only those.</p>
+<p class="tools">Postgres, Debezium, Kafka, PySpark, Iceberg, Airflow</p>
+</div>
+<div class="in" style="padding-top:0">
+<div class="pick" id="pick" role="group" aria-label="Pick something to break"></div>
+<div class="stage">
+<section class="side pg" aria-label="The database"><header><h3>Postgres</h3><span id="pgn"></span></header><div id="pgt" class="tiles" aria-hidden="true"></div></section>
+<section class="side ice" aria-label="The copy"><header><h3>The copy</h3><span id="icn"></span></header><div id="ict" class="tiles" aria-hidden="true"></div></section>
+</div>
+<div class="say"><p id="say" aria-live="polite"></p><div class="step"><button id="back">Back</button><button id="next" class="go">Next</button></div></div>
+<div class="lights" id="lights"></div>
+<p class="foot" style="margin-top:16px">A replay of recorded results from @DATE@, not a live system. The shop is made up. Each square is a block of rows.</p>
+</div>
+<div class="band"><div class="in nums" id="nums"></div></div>
+<div class="in"><h2>Broken @N@ ways, with the right answer known each time</h2>
+<p style="margin-top:12px">The shop kept taking orders while each check ran. Counting rows on both sides is the simple check many teams use, so every fault was tried against that too.</p>
+<div class="scroll"><table><thead><tr><th>What went wrong</th><th>Wrong rows</th><th>Counting rows</th><th>This checker</th><th>Time to find</th></tr></thead><tbody id="tab"></tbody></table></div></div>
+<div class="cold"><div class="in two"><div><h2>How do you compare two things that never stop changing?</h2><p style="margin-top:14px">Orders change while they’re being checked, so a slow copy can look like a broken one. The checker pins a single moment on both sides, then compares only that.</p></div>
+<ol>
+<li><h3>Freeze the view</h3><p>Postgres can show a table exactly as it was at one moment, while the shop carries on. This is called a snapshot.</p></li>
+<li><h3>Send a marker down the pipe</h3><p>A marker row goes in straight after. All changes travel in one queue, in order. Once the marker reaches the copy, so has everything before it.</p></li>
+<li><h3>Set aside anything newer</h3><p>Some rows will have changed since. Postgres says which transactions its snapshot can see, so rows touched by a later one wait for the next check.</p></li>
+<li><h3>Compare fingerprints, then split</h3><p>Each block of rows is boiled down to a short fingerprint, called a checksum. Blocks that differ are split into 64, until the exact rows are left.</p></li>
+<li><h3>Repair without undoing anything newer</h3><p>Only those rows are sent again. Each repair says which version it saw, and is ignored if the row has changed since.</p></li>
+</ol></div></div>
+<div class="in two"><div><h2>How a change gets there</h2></div><ol>
+<li><h3>Debezium to Kafka</h3><p>Debezium reads Postgres’s own log of changes and puts each one in a Kafka queue.</p></li>
+<li><h3>PySpark to Iceberg</h3><p>Changes are saved to a permanent log, then to each table. Rows and progress are saved in one step, so a crash can’t leave them out of step.</p></li>
+<li><h3>An agreed shape for every table</h3><p>If a column changes type, that table stops and says why. The others carry on. Once the new type is agreed, it catches up from the log.</p></li>
+<li><h3>Airflow runs the checks</h3><p>Every table is checked every 15 minutes and repaired if needed. A nightly job tidies up small files.</p></li>
+</ol></div>
+<div class="cold"><div class="in"><h2>What was chosen, and what it costs</h2><div class="dec">
+<div><h3>One queue, in order</h3><p>Every table shares one Kafka partition, so one marker can speak for all of them.</p><p>Cost: one partition limits how fast changes can flow. A much busier shop would need a marker for each partition.</p></div>
+<div><h3>Debezium, not a new reader</h3><p>It already reads Postgres well, and stops with a clear error if it loses its place. The new work is the proof.</p><p>Cost: Kafka and Kafka Connect are two more things to run.</p></div>
+<div><h3>Check against Postgres itself</h3><p>Fingerprints are worked out fresh from the real tables, so a mistake anywhere along the way shows up.</p><p>Cost: @COST@</p></div>
+</div></div></div>
+<div class="in two"><div><h2>What it doesn’t do</h2></div><ul>
+<li>It copies from Postgres only, and every table needs a single number as its key.</li>
+<li>It has run on one machine with 4 processors. It shows correctness, not huge scale.</li>
+<li>A row that changes constantly can be “too new” at every check. The count of rows set aside is saved with each result.</li>
+<li>Deleted rows leave the copy, but stay in the change log until it’s trimmed.</li>
+<li>Debezium can be told to pass on emptied tables. It leaves them out unless asked.</li>
+<li>@SLOW@</li>
+</ul></div>
+<script>{
+const D=@DATA@,$=i=>document.getElementById(i),f=n=>n.toLocaleString('en-GB');
+let cur=0,at=0;
+const plural=(n,w)=>f(n)+' '+w+(n===1?'':'s');
+const wrong=d=>d.missing+d.leftover+d.different+d.repeated;
+function frames(d){
+ const out=[{k:'start',t:`<strong>${d.break}</strong> ${d.story}`},{k:'green',t:d.green}];
+ d.steps.forEach((s,i)=>{out.push({k:'level',i,t:i?`<strong>Split again.</strong> One of those blocks becomes ${f(s.within)} smaller ones of up to ${f(s.size)} rows. ${s.bad.length===1?'One differs':s.bad.length===s.within?'All of them differ':f(s.bad.length)+' differ'}.`:`<strong>Compare fingerprints.</strong> The table is split into ${s.within} blocks of up to ${f(s.size)} rows. ${s.differ===1?'One differs':s.differ===s.within?'Every one differs':f(s.differ)+' differ'}.`})});
+ if(wrong(d)){out.push({k:'rows',t:`<strong>Found: ${plural(wrong(d),'wrong row')}.</strong> ${d.kinds} The check took ${Math.round(d.find)} seconds.`});
+ out.push({k:'fixed',t:`<strong>Fixed.</strong> ${d.pg?`Only ${wrong(d)===1?'that row was':`those ${f(wrong(d))} rows were`} touched, out of ${f(Math.max(d.pg,d.copy))}.`:`All ${f(wrong(d))} leftover rows were removed.`} A second check says the copy matches.`})}
+ return out}
+function tiles(el,n,bad,paint){el.className='tiles';el.style.gridTemplateColumns=`repeat(${Math.min(8,Math.ceil(Math.sqrt(n)))},1fr)`;el.innerHTML=Array.from({length:n},(_,i)=>`<i class="${paint&&bad.has(i)?'bad':''}"></i>`).join('')}
+function draw(){const d=D.faults[cur],fr=frames(d);at=Math.min(at,fr.length-1);const x=fr[at],lv=d.steps;
+ $('pick').innerHTML=D.faults.map((q,i)=>`<button aria-pressed="${i===cur}" data-i="${i}">${q.name}</button>`).join('');
+ $('say').innerHTML=x.t;$('back').disabled=!at;$('next').textContent=at===fr.length-1?'Start again':'Next';
+ const fixed=x.k==='fixed';$('pgn').textContent=f(d.pg)+' rows';$('icn').textContent=f(fixed?d.pg:d.copy)+' rows';
+ if(x.k==='rows'){const c=d.sample;for(const[e,ours]of[['pgt',0],['ict',1]]){const el=$(e);el.className='tiles rows';el.style.gridTemplateColumns='';el.innerHTML=c.map(r=>{const v=ours?r.copy:r.pg;return v===null?`<b class="gone">${ours?'missing':'gone'}</b>`:`<b class="${ours?'bad':''}">${v}</b>`}).join('')}}
+ else{const s=x.k==='level'?lv[x.i]:lv[0],b=new Set(s.bad);tiles($('pgt'),s.within,b,false);if(!d.pg)for(const t of $('pgt').children)t.className='none';if(fixed&&!d.pg){tiles($('ict'),s.within,b,false);for(const t of $('ict').children)t.className='none'}else tiles($('ict'),s.within,b,x.k==='level')}
+ const known=!['start','green'].includes(x.k),w=wrong(d),L=[['Debezium',d.debezium==='RUNNING'?'Running':d.debezium,1],['If you counted rows',fixed||d.pg===d.copy?'Agrees':`${f(Math.abs(d.pg-d.copy))} out`,fixed||d.pg===d.copy],['This checker',fixed?'Matches':known?(w?plural(w,'wrong row'):'Checking'):'Not run yet',fixed?1:known&&w?0:null]];
+ $('lights').innerHTML=L.map(([a,b,c])=>`<div>${a}<b class="${c===null?'':c?'yes':'no'}">${b}</b></div>`).join('')}
+$('pick').onclick=e=>{const b=e.target.closest('button');if(b){cur=+b.dataset.i;at=0;draw();$('pick').children[cur].focus()}};
+$('next').onclick=()=>{at=at===frames(D.faults[cur]).length-1?0:at+1;draw()};$('back').onclick=()=>{at--;draw()};
+$('nums').innerHTML=D.nums.map(n=>`<div><b>${n[0]}</b><span>${n[1]}</span></div>`).join('');
+$('tab').innerHTML=D.table.map(r=>`<tr><td>${r[0]}</td><td data-l="Wrong rows">${r[1]}</td><td data-l="Counting rows"><span class="${r[2]==='Missed it'?'no':''}">${r[2]}</span></td><td data-l="This checker"><span class="yes">${r[3]}</span></td><td data-l="Time to find">${r[4]}</td></tr>`).join('');
+draw();
+}</script></body></html>

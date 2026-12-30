@@ -1,0 +1,18 @@
+[
+ [
+  "10 of 10",
+  "planted faults handled correctly"
+ ],
+ [
+  "0",
+  "false alarms in 47 checks, while 160,633 changes arrived"
+ ],
+ [
+  "1 row",
+  "sent again to fix a one-penny error in 2 million rows"
+ ],
+ [
+  "25 s",
+  "or less behind Postgres, 95 times in 100"
+ ]
+]

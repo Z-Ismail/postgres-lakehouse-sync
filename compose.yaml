@@ -43,6 +43,10 @@ services:
       kafka: {condition: service_healthy}
       source: {condition: service_healthy}
     ports: ["8083:8083"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8083/connectors"]
+      interval: 5s
+      retries: 30
   storage:
     image: chrislusf/seaweedfs:4.59
     command: ["server", "-dir=/data", "-s3", "-s3.config=/etc/s3.json", "-ip.bind=0.0.0.0", "-volume.max=50", "-master.volumeSizeLimitMB=256"]
@@ -60,7 +64,7 @@ services:
     volumes: ["./contract.yml:/app/contract.yml:ro"]
     depends_on: &ready
       control: {condition: service_healthy}
-      kafka: {condition: service_healthy}
+      connect: {condition: service_healthy}
       storage: {condition: service_started}
   airflow:
     build: {<<: *sync, target: airflow}

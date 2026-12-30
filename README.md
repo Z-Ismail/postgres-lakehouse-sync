@@ -2,7 +2,7 @@
 
 Keeps a live copy of a Postgres database in Iceberg, and keeps proving the copy is right. When rows are wrong, it finds exactly which ones and fixes only those.
 
-Copying tools say whether they are running. They don't say whether the copy is correct. For example, Debezium leaves out `TRUNCATE` unless it's told not to. Empty a table in Postgres and every light stays green while the copy keeps all the old rows.
+Copying tools say whether they are running. They don't say whether the copy is correct. For example, Debezium leaves out `TRUNCATE` unless it's told not to. Empty a table in Postgres and Debezium still shows `RUNNING`, with no errors, while the copy keeps all the old rows.
 
 ## How it works
 
@@ -30,7 +30,29 @@ A copy that is behind is reported as `unknown`, never as `wrong`.
 
 **Changing columns.** `contract.yml` holds the agreed shape of each table. If a column changes type, that table stops and says why, and the others carry on. Update the file and the table is rebuilt from the change log.
 
-@RESULTS@
+## Results
+
+Recorded on 30 December 2026 on one machine with 4 processors and 16 GB of memory. The shop is made up: about 1 million orders, 2 million order items and 1 million payments, with 40 transactions a second arriving during the tests. Raw results are in [`results/faults.json`](results/faults.json).
+
+| What went wrong | Wrong rows | Counting rows | This checker | Time to find |
+| --- | --- | --- | --- | --- |
+| A table emptied in Postgres | 1,053,025 | noticed | exact rows found and fixed | 64 s |
+| Lost its place, copied everything again | 50 | noticed | exact rows found and fixed | 42 s |
+| One price changed in the copy | 1 | **missed** | exact rows found and fixed | 63 s |
+| One row lost, another left behind | 2 | **missed** | exact rows found and fixed | 55 s |
+| One row copied twice | 1 | noticed | exact rows found and fixed | 52 s |
+| Changes discarded before they were read | 40 | noticed | exact rows found and fixed | 73 s |
+| Rows deleted from the copy | 40 | noticed | exact rows found and fixed | 64 s |
+| Changes repeated, out of order | 0 | agreed | no false alarm | 42 s |
+| Writer killed while saving | 0 | agreed | no false alarm | 70 s |
+| A column changed type | 0 | agreed | table stopped, then caught up | 24 s |
+
+- **False alarms:** none in 47 checks over 20 minutes, while 160,633 changes arrived.
+- **Delay:** a change was readable in every table within 25 seconds, 95 times in 100. The middle value was 22.
+- **First load:** 4.2 million rows in just under 7 minutes.
+- **Load on Postgres:** checking the largest table kept it busy for 8 to 19 seconds.
+
+Debezium showed `RUNNING` during every fault. With its normal settings it does stop, with a clear error, if it loses its place in Postgres's log. The leftover rows in the second test come from the recovery setting that copies everything again (`snapshot.mode=when_needed`).
 
 ## Run it
 

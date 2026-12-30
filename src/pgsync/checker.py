@@ -117,7 +117,7 @@ class Checker:
             if row and row[2] == "stopped":
                 result.reason = f"copying is stopped: {row[3]}"
                 return None
-            if pos is None:
+            if pos is None and row:  # no row means the writer has yet to start
                 found = self.spark.sql(
                     f"SELECT min(pos) FROM {lake.LOG}"
                     f" WHERE table_name = '{config.MARKER}' AND id = {marker}"
