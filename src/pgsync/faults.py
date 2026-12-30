@@ -155,6 +155,7 @@ def lost_place(b: Bench) -> dict:
     capture.start(contract.load(config.CONTRACT), **{"snapshot.mode": "when_needed"})
     capture.call("PUT", "/connectors/shop/resume")
     b.wait_capture()
+    b.settle()  # every table is being copied again, which takes a while
     b.start_traffic()
     return b.judge("Lost its place, copied everything again", "orders", {"leftover": gone})
 
@@ -251,7 +252,8 @@ def type_changed(b: Bench) -> dict:
     try:
         with open(config.CONTRACT, "w") as f:
             f.write(old.replace(" price: numeric(12,2)", " price: numeric(14,4)"))
-        time.sleep(15)
+        time.sleep(5)
+        b.settle()
         out = b.judge("A column changed type", "products", {})
         out["while_stopped"] = {"products": stopped.reason, "orders": others.verdict}
         out["pass"] = (out["pass"] and stopped.verdict == "unknown"

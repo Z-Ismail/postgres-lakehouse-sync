@@ -202,7 +202,13 @@ class Checker:
         return {r[0]: (r[1], int(r[2]), int(r[3])) for r in rows}
 
     def _within(self, suspects, span) -> str:
-        return " OR ".join(f"(id >= {s} AND id < {s + span})" for s in suspects)
+        """SQL for 'in one of these blocks'. The outer bounds let Iceberg skip whole files."""
+        low = suspects[0]
+        blocks = ",".join(str((s - low) // span) for s in suspects)
+        return (
+            f"id >= {low} AND id < {suspects[-1] + span}"
+            f" AND cast(floor((id - {low}) / {span}) AS bigint) IN ({blocks})"
+        )
 
     def _copy_prints(self, suspects, span, low, width, first) -> dict:
         where = "true" if first else self._within(suspects, span)
@@ -270,7 +276,7 @@ class Checker:
                     (result.check_id, table.name, i, kind, seen, max(floor, seen or 0), good.get(i))
                 )
 
-    def wait_for_repairs(self, name: str, timeout: float = 120) -> bool:
+    def wait_for_repairs(self, name: str, timeout: float = 900) -> bool:
         deadline = time.time() + timeout
         while time.time() < deadline:
             if not self.control.execute(
