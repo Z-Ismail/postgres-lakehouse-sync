@@ -1,0 +1,34 @@
+# The agreed shape of each table. A table stops copying if Postgres no longer
+# matches this file, and carries on from the same place once the file is updated.
+tables:
+  customers:
+    id: bigint
+    email: text
+    name: text
+    marketing_ok: boolean
+    updated_at: timestamptz
+  products:
+    id: bigint
+    title: text
+    price: numeric(12,2)
+    stock: integer
+    updated_at: timestamptz
+  orders:
+    id: bigint
+    customer_id: bigint
+    status: text
+    total: numeric(12,2)
+    notes: text
+    updated_at: timestamptz
+  order_items:
+    id: bigint
+    order_id: bigint
+    product_id: bigint
+    quantity: integer
+    unit_price: numeric(12,2)
+  payments:
+    id: bigint
+    order_id: bigint
+    amount: numeric(12,2)
+    state: text
+    updated_at: timestamptz

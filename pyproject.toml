@@ -1,0 +1,24 @@
+[project]
+name = "pgsync"
+version = "0.1.0"
+description = "Keeps an Iceberg copy of a Postgres database, and proves the copy is right"
+requires-python = ">=3.10"
+license = "MIT"
+dependencies = ["pyspark==4.1.4", "psycopg[binary]>=3.2", "confluent-kafka>=2.6", "pyyaml>=6", "boto3>=1.35"]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff"]
+
+[project.scripts]
+pgsync = "pgsync.cli:main"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+lint.select = ["E", "F", "I", "B", "UP"]

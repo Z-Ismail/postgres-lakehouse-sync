@@ -1,0 +1,14 @@
+Metadata-Version: 2.4
+Name: pgsync
+Version: 0.1.0
+Summary: Keeps an Iceberg copy of a Postgres database, and proves the copy is right
+License-Expression: MIT
+Requires-Python: >=3.10
+Requires-Dist: pyspark==4.1.4
+Requires-Dist: psycopg[binary]>=3.2
+Requires-Dist: confluent-kafka>=2.6
+Requires-Dist: pyyaml>=6
+Requires-Dist: boto3>=1.35
+Provides-Extra: dev
+Requires-Dist: pytest; extra == "dev"
+Requires-Dist: ruff; extra == "dev"
