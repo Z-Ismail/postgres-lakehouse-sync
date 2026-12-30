@@ -74,7 +74,7 @@ table,tbody,tr,td{display:block}thead{display:none}tr{padding:12px 0;border-bott
 <ol>
 <li><h3>Freeze the view</h3><p>Postgres can show a table exactly as it was at one moment, while the shop carries on. This is called a snapshot.</p></li>
 <li><h3>Send a marker down the pipe</h3><p>A marker row goes in straight after. All changes travel in one queue, in order. Once the marker reaches the copy, so has everything before it.</p></li>
-<li><h3>Set aside anything newer</h3><p>Some rows will have changed since. Postgres says which transactions its snapshot can see, so rows touched by a later one wait for the next check.</p></li>
+<li><h3>Set aside anything newer</h3><p>Some rows will have changed since the freeze. Postgres says which transactions its snapshot can see, so rows touched by a later one wait for the next check.</p></li>
 <li><h3>Compare fingerprints, then split</h3><p>Each block of rows is boiled down to a short fingerprint, called a checksum. Blocks that differ are split into 64, until the exact rows are left.</p></li>
 <li><h3>Repair without undoing anything newer</h3><p>Only those rows are sent again. Each repair says which version it saw, and is ignored if the row has changed since.</p></li>
 </ol></div></div>
