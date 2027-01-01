@@ -1,4 +1,4 @@
-# Postgres to Lakehouse Sync
+# Postgres to Lakehouse Pipeline
 
 Keeps a live copy of a Postgres database in Iceberg, and keeps proving the copy is right. When rows are wrong, it finds exactly which ones and fixes only those.
 
