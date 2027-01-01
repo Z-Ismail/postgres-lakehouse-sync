@@ -1,6 +1,0 @@
-{
- "DATE": "30 December 2026",
- "N": "10",
- "COST": "Every check reads the whole table. The largest, 2 million rows, kept Postgres busy for 8 to 19 seconds.",
- "SLOW": "The copy runs about 20 seconds behind. Changes are saved in batches, and the machine was running the shop, the copy and the checks at once."
-}
