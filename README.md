@@ -4,16 +4,21 @@ Keeps a live copy of a Postgres database in Iceberg, and keeps proving the copy 
 
 Copying tools say whether they are running. They don't say whether the copy is correct. For example, Debezium leaves out `TRUNCATE` unless it's told not to. Empty a table in Postgres and Debezium still shows `RUNNING`, with no errors, while the copy keeps all the old rows.
 
-## How it works
+Built with Postgres, Debezium, Kafka, PySpark, Apache Iceberg, Airflow and Docker.
 
-```mermaid
-flowchart LR
-  PG[(Postgres)] --> D[Debezium] --> K[Kafka] --> W[PySpark writer]
-  W --> L[(Change log)] --> T[(Iceberg tables)]
-  PG -->|one frozen moment| C[Checker, run by Airflow]
-  T --> C
-  C -->|only the wrong rows| W
-```
+## Architecture
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/architecture-dark.png">
+  <img src="docs/architecture-light.png" alt="Debezium reads changes from Postgres into one Kafka queue. PySpark saves them to a change log and then to Iceberg tables. Airflow starts a checker that compares a frozen view of Postgres with the tables and sends only the wrong rows back to be fixed.">
+</picture>
+
+1. Debezium reads each change from Postgres and puts it in one Kafka queue, in order.
+2. PySpark saves the change to a permanent log, then applies it to the Iceberg table.
+3. Airflow starts the checker, which compares one frozen moment of Postgres with the same moment of the copy.
+4. Only the rows that are wrong are sent back and fixed.
+
+## How it works
 
 **Copying.** Debezium reads every change from Postgres and puts it in one Kafka queue, in order. A PySpark job saves the changes to a permanent change log, then to one Iceberg table each. Every save carries the queue position it reached, in the same atomic step as the rows. A crash can't lose changes or count them twice.
 
